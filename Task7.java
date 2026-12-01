@@ -1,3 +1,5 @@
+import java.util.Random;
+
 ///Simple Linear Itterative CLustering (super pixel algorithm)
 ///to determin stroke location 
 /// average colour per superpixel
@@ -15,6 +17,10 @@ needs to be provided.
 public class Task7 {
 
    public double[][][] customSLIC(Image img, double[][] edgeMagnitude, double[][][][] brushSet, double[][] edgeOrientation){
+        return customSLIC(img, edgeMagnitude, brushSet, edgeOrientation, 0.01);
+   }
+
+   public double[][][] customSLIC(Image img, double[][] edgeMagnitude, double[][][][] brushSet, double[][] edgeOrientation, double density){
         if(img.getColorPixels() == null){
             throw new IllegalArgumentException("Task7: need a coloured image to run this one");
         }
@@ -65,6 +71,32 @@ public class Task7 {
             double[] colour = averageColourForSuperPixel(img, labels, supPixel);
             colour = alternateColourForSuperPixel(colour);
             drawstroke(canvas, layer, brush, centreRow, centreCol, colour);
+        }
+
+        // second pass: Task 4 density sampling so each superpixel is covered
+        double[][] invertedColour = new double[centers.length][];
+        for(int k = 0; k < centers.length; k++){
+            invertedColour[k] = alternateColourForSuperPixel(averageColourForSuperPixel(img, labels, k));
+        }
+        Random rand = new Random();
+        int height = img.getHeight();
+        int width = img.getWidth();
+        for(int size = 0; size < S; size++){
+            int N = (int) (PixelCount * density * Math.pow(2, size));
+            for(int stroke = 0; stroke < N; stroke++){
+                int row = rand.nextInt(height);
+                int col = rand.nextInt(width);
+                if(sizeMap[row][col] != size){
+                    continue;
+                }
+                int k = labels[row][col];
+                if(k < 0 || k >= invertedColour.length){
+                    continue;
+                }
+                int orientation = task4.orientationIndex(edgeOrientation[row][col], A);
+                orientation = clamp(orientation, 0, A-1);
+                drawstroke(canvas, layer, brushSet[size][orientation], row, col, invertedColour[k]);
+            }
         }
         return canvas;
     }

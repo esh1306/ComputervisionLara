@@ -111,7 +111,7 @@ public class Relaxation {
             System.out.println("Task7 started");
             long t7 = System.currentTimeMillis();
             Task7 task7 = new Task7();
-            double[][][] task7Output = task7.customSLIC(image1, task1Output, Task3ElongogatedBrushSet, orientation);
+            double[][][] task7Output = task7.customSLIC(image1, task1Output, Task3ElongogatedBrushSet, orientation, density);
             view.displayCanvas(task7Output, "result-extended.ppm");
             System.out.println("Task7 finished in " + (System.currentTimeMillis() - t7) + " ms");
             } catch (Exception e) {
