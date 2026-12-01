@@ -1,3 +1,5 @@
+import java.util.Random;
+
 ///Simple Linear Itterative CLustering (super pixel algorithm)
 ///to determin stroke location 
 /// average colour per superpixel
@@ -15,6 +17,10 @@ needs to be provided.
 public class Task7 {
 
    public double[][][] customSLIC(Image img, double[][] edgeMagnitude, double[][][][] brushSet, double[][] edgeOrientation){
+        return customSLIC(img, edgeMagnitude, brushSet, edgeOrientation, 0.01);
+   }
+
+   public double[][][] customSLIC(Image img, double[][] edgeMagnitude, double[][][][] brushSet, double[][] edgeOrientation, double density){
         if(img.getColorPixels() == null){
             throw new IllegalArgumentException("Task7: need a coloured image to run this one");
         }
@@ -30,19 +36,23 @@ public class Task7 {
         //move centers away from strong gradients
         //keep windows small to prevent centres moving to 1 pixel
         centers = moveCentresLowGradient(centers, edgeMagnitude, 3, img);
+        double[][][] lab = rgbToLabImage(img);
+        double[][] centersLab = initCenterLab(centers, lab);
         int[][] labels = null;
         //SLIC itteration
-        for(int i = 0; i<iterations; iterations++){
-            labels = buildSuperPixelMap(img, centers, spacing, compactness);
-            centres =updateCentres(img, labels, centers);
-
+        for(int i = 0; i<iterations; i++){
+            labels = buildSuperPixelMap(lab, centersLab, spacing, compactness);
+            centersLab = updateCentres(lab, labels, centersLab);
+        }
+        for(int k = 0; k < centers.length && k < centersLab.length; k++){
+            centers[k][0] = centersLab[k][0];
+            centers[k][1] = centersLab[k][1];
         }
         
         double[][][] canvas = new double[3][img.getHeight()][img.getWidth()];
         double[][] layer = new double[img.getHeight()][img.getWidth()];
         
         Task4 task4 = new Task4();
-        Task task2 = new Task2();
         int A = brushSet[0].length;
         int S = brushSet.length;
         int[][] sizeMap = task4.buildSizeIndexMap(edgeMagnitude, S);
@@ -56,11 +66,37 @@ public class Task7 {
             int orientation = task4.orientationIndex(edgeOrientation[centreRow][centreCol], A);
             //keep indicies within brush-setbounds
             orientation = clamp(orientation, 0, A-1);
-            int brushSize = clamp(sizeMap[centreRow][centreCol];)
+            int brushSize = clamp(sizeMap[centreRow][centreCol], 0, S-1);
             double[][] brush = brushSet[brushSize][orientation];
             double[] colour = averageColourForSuperPixel(img, labels, supPixel);
             colour = alternateColourForSuperPixel(colour);
             drawstroke(canvas, layer, brush, centreRow, centreCol, colour);
+        }
+
+        // second pass: Task 4 density sampling so each superpixel is covered
+        double[][] invertedColour = new double[centers.length][];
+        for(int k = 0; k < centers.length; k++){
+            invertedColour[k] = alternateColourForSuperPixel(averageColourForSuperPixel(img, labels, k));
+        }
+        Random rand = new Random();
+        int height = img.getHeight();
+        int width = img.getWidth();
+        for(int size = 0; size < S; size++){
+            int N = (int) (PixelCount * density * Math.pow(2, size));
+            for(int stroke = 0; stroke < N; stroke++){
+                int row = rand.nextInt(height);
+                int col = rand.nextInt(width);
+                if(sizeMap[row][col] != size){
+                    continue;
+                }
+                int k = labels[row][col];
+                if(k < 0 || k >= invertedColour.length){
+                    continue;
+                }
+                int orientation = task4.orientationIndex(edgeOrientation[row][col], A);
+                orientation = clamp(orientation, 0, A-1);
+                drawstroke(canvas, layer, brushSet[size][orientation], row, col, invertedColour[k]);
+            }
         }
         return canvas;
     }
@@ -125,8 +161,8 @@ public class Task7 {
             int centreColumn = (int) centre[1];
             int rowStart = task1.clamp(centreRow-radius, height-1);
             int rowEnd = task1.clamp(centreRow+radius, height-1);
-            int columnStart = task1.clamp(centreColumn-radius, height-1);
-            int columnEnd = task1.clamp(centreColumn+radius, height-1);
+            int columnStart = task1.clamp(centreColumn-radius, width-1);
+            int columnEnd = task1.clamp(centreColumn+radius, width-1);
             int[] neighbourhood = new int[4];
             neighbourhood[0]= rowStart;
             neighbourhood[1]=rowEnd;
@@ -166,6 +202,160 @@ public class Task7 {
             }
             return centres;
         }
+
+    public int clamp(int value, int min, int max){
+            if(value < min){
+                return min;
+            }
+            if(value > max){
+                return max;
+            }
+            return value;
+        }
+
+    public double[][][] rgbToLabImage(Image img){
+        double[][][] rgb = img.getColorPixels();
+        int height = rgb[0].length;
+        int width = rgb[0][0].length;
+        double[][][] lab = new double[3][height][width];
+        for(int row = 0; row < height; row++){
+            for(int col = 0; col < width; col++){
+                double[] labPix = rgbToLabPixel(rgb[0][row][col], rgb[1][row][col], rgb[2][row][col]);
+                lab[0][row][col] = labPix[0];
+                lab[1][row][col] = labPix[1];
+                lab[2][row][col] = labPix[2];
+            }
+        }
+        return lab;
+    }
+
+    public double[] rgbToLabPixel(double r, double g, double b){
+        double R = srgbToLinear(r / 255.0);
+        double G = srgbToLinear(g / 255.0);
+        double B = srgbToLinear(b / 255.0);
+        double X = (R * 0.4124564 + G * 0.3575761 + B * 0.1804375) / 0.95047;
+        double Y = (R * 0.2126729 + G * 0.7151522 + B * 0.0721750) / 1.00000;
+        double Z = (R * 0.0193339 + G * 0.1191920 + B * 0.9503041) / 1.08883;
+        double fx = labF(X);
+        double fy = labF(Y);
+        double fz = labF(Z);
+        double[] lab = new double[3];
+        lab[0] = 116.0 * fy - 16.0;
+        lab[1] = 500.0 * (fx - fy);
+        lab[2] = 200.0 * (fy - fz);
+        return lab;
+    }
+
+    private double srgbToLinear(double c){
+        if(c <= 0.04045){
+            return c / 12.92;
+        }
+        return Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+
+    private double labF(double t){
+        if(t > 0.008856){
+            return Math.cbrt(t);
+        }
+        return (7.787 * t) + (16.0 / 116.0);
+    }
+
+    public double[][] initCenterLab(double[][] xy, double[][][] lab){
+        int height = lab[0].length;
+        int width = lab[0][0].length;
+        double[][] centers = new double[xy.length][5];
+        for(int k = 0; k < xy.length; k++){
+            int row = (int) Math.round(xy[k][0]);
+            int col = (int) Math.round(xy[k][1]);
+            if(row < 0) row = 0;
+            if(row > height - 1) row = height - 1;
+            if(col < 0) col = 0;
+            if(col > width - 1) col = width - 1;
+            centers[k][0] = row;
+            centers[k][1] = col;
+            centers[k][2] = lab[0][row][col];
+            centers[k][3] = lab[1][row][col];
+            centers[k][4] = lab[2][row][col];
+        }
+        return centers;
+    }
+
+    public int[][] buildSuperPixelMap(double[][][] lab, double[][] centers, int spacing, double compactness){
+            //assign each pixel in a 2S window using D^2 = d_lab^2 + (m/S)^2 d_xy^2
+            int height = lab[0].length;
+            int width = lab[0][0].length;
+            int[][] labels = new int[height][width];
+            double[][] distances = new double[height][width];
+            for(int row = 0; row < height; row++){
+                for(int column = 0; column < width; column++){
+                    distances[row][column] = Double.MAX_VALUE;
+                    labels[row][column] = -1;
+                }
+            }
+            double mOverS = compactness / (double) spacing;
+            double mOverS2 = mOverS * mOverS;
+            int window = spacing; // 2S x 2S search window
+            for(int k = 0; k < centers.length; k++){
+                int centreRow = (int) Math.round(centers[k][0]);
+                int centreCol = (int) Math.round(centers[k][1]);
+                int rowStart = Math.max(0, centreRow - window);
+                int rowEnd = Math.min(height - 1, centreRow + window);
+                int colStart = Math.max(0, centreCol - window);
+                int colEnd = Math.min(width - 1, centreCol + window);
+                for(int row = rowStart; row <= rowEnd; row++){
+                    for(int column = colStart; column <= colEnd; column++){
+                        double dL = lab[0][row][column] - centers[k][2];
+                        double dA = lab[1][row][column] - centers[k][3];
+                        double dB = lab[2][row][column] - centers[k][4];
+                        double dLab2 = (dL * dL) + (dA * dA) + (dB * dB);
+                        double dy = row - centers[k][0];
+                        double dx = column - centers[k][1];
+                        double dxy2 = (dx * dx) + (dy * dy);
+                        double D2 = dLab2 + mOverS2 * dxy2;
+                        if(D2 < distances[row][column]){
+                            distances[row][column] = D2;
+                            labels[row][column] = k;
+                        }
+                    }
+                }
+            }
+            return labels;
+        }
+
+    public double[][] updateCentres(double[][][] lab, int[][] labels, double[][] centers){
+        int K = centers.length;
+        double[] rowSum = new double[K];
+        double[] colSum = new double[K];
+        double[] lSum = new double[K];
+        double[] aSum = new double[K];
+        double[] bSum = new double[K];
+        double[] count = new double[K];
+        for(int row = 0; row < labels.length; row++){
+            for(int column = 0; column < labels[0].length; column++){
+                int k = labels[row][column];
+                if(k < 0){
+                    continue;
+                }
+                rowSum[k] += row;
+                colSum[k] += column;
+                lSum[k] += lab[0][row][column];
+                aSum[k] += lab[1][row][column];
+                bSum[k] += lab[2][row][column];
+                count[k] += 1;
+            }
+        }
+        for(int k = 0; k < K; k++){
+            if(count[k] > 0){
+                centers[k][0] = rowSum[k] / count[k];
+                centers[k][1] = colSum[k] / count[k];
+                centers[k][2] = lSum[k] / count[k];
+                centers[k][3] = aSum[k] / count[k];
+                centers[k][4] = bSum[k] / count[k];
+            }
+        }
+        return centers;
+    }
+
     public int[][] buildSuperPixelMap(Image img, double[][] centres){
             //for every pixel determin which centre is it closes to 
             //store in labels[row][column]
@@ -303,4 +493,3 @@ public class Task7 {
         }
     }
 }
-

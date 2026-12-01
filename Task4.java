@@ -42,6 +42,7 @@ public class Task4 {
         int S = brushSet.length;
         int A = brushSet[0].length;
         int[][] sizeMap = buildSizeIndexMap(edgeMagnitude, S);
+        int[][][][] brushOffsets = precomputeBrushOffsets(brushSet);
         Random rand = new Random();
         for(int size =0; size <S; size++){
             //how many random positions should i try for this brushsize
@@ -55,10 +56,11 @@ public class Task4 {
                 }
                 int orientation = orientationIndex(edgeOrientation[randomRow][randomCol], A);
                 double[][] brush = brushSet[size][orientation];
-                double[] colour = meanColour(img, brush, randomRow, randomCol);
-                double benefiti = strokeBenefit(img, canvas, brush, randomRow, randomCol, colour);
+                int[][] offsets = brushOffsets[size][orientation];
+                double[] colour = meanColour(img, brush, offsets, randomRow, randomCol);
+                double benefiti = strokeBenefit(img, canvas, brush, offsets, randomRow, randomCol, colour);
                 if (benefiti>0){
-                    drawstroke(canvas, layers[size], brush, randomRow, randomCol, colour);
+                    drawstroke(canvas, layers[size], brush, offsets, randomRow, randomCol, colour);
                 }
             }
         }
@@ -138,30 +140,58 @@ public class Task4 {
         //wrap result into 0 to 2pi and divide by step 2pi/A
         //round it and take it mod A
         // also need to know which way the unrotated brush points in its file (horizontal, vertical diagonal)- vertical has extra offset
-        /*double tempAngle = angle; //+ ((Math.PI)/2);
-        tempAngle = tempAngle%(2*Math.PI);
-        if(tempAngle <= 0){
-            tempAngle=tempAngle+(2*Math.PI);
-        }
-        double gapBetweenBrushes = (2*Math.PI)/A;
-        double orientationInd = tempAngle/gapBetweenBrushes;
-        */
-        double tempAngle = angle % (2 * Math.PI);
+        // stroke runs alongside the edge: atan2 is the gradient, so add pi/2
+        double tempAngle = angle + (Math.PI / 2);
+        tempAngle = tempAngle % (2 * Math.PI);
         if (tempAngle < 0) {
             tempAngle += 2 * Math.PI;
         }
         double gapBetweenBrushes = (2 * Math.PI) / A;
-        int orientation = Math.floorMod((int) Math.round(tempAngle / gapBetweenBrushes),A);
-
-        //orientationInd = Math.round(orientationInd);
-        //cause rounding sometimes screws it over
-        //orientationInd = orientationInd%A;
-        //System.out.println(angle);
-        
-        return (int) orientation;
+        int orientation = Math.floorMod((int) Math.round(tempAngle / gapBetweenBrushes), A);
+        return orientation;
         }
 
+    public static int[][][][] precomputeBrushOffsets(double[][][][] brushSet){
+        int S = brushSet.length;
+        int A = brushSet[0].length;
+        int[][][][] offsets = new int[S][A][][];
+        for(int s = 0; s < S; s++){
+            for(int a = 0; a < A; a++){
+                offsets[s][a] = brushPixelOffsets(brushSet[s][a]);
+            }
+        }
+        return offsets;
+    }
+
+    public static int[][] brushPixelOffsets(double[][] brush){
+        // black (0) is the brush mark; skip white background
+        int count = 0;
+        for(int row = 0; row < brush.length; row++){
+            for(int column = 0; column < brush[0].length; column++){
+                if(brush[row][column] == 0){
+                    count++;
+                }
+            }
+        }
+        int[][] offsets = new int[count][2];
+        int i = 0;
+        for(int row = 0; row < brush.length; row++){
+            for(int column = 0; column < brush[0].length; column++){
+                if(brush[row][column] == 0){
+                    offsets[i][0] = row;
+                    offsets[i][1] = column;
+                    i++;
+                }
+            }
+        }
+        return offsets;
+    }
+
     public double[] meanColour(Image img, double[][] brush, int centreRow, int centreCol){
+        return meanColour(img, brush, brushPixelOffsets(brush), centreRow, centreCol);
+    }
+
+    public double[] meanColour(Image img, double[][] brush, int[][] offsets, int centreRow, int centreCol){
         //averages the RGB over the pixels where the brush mark is 0
         //0= brush 255= background
         //skip brush pixels that fall outside image when brush not in boundary
@@ -171,24 +201,19 @@ public class Task4 {
         double greenSum = 0;
         double blueSum = 0;
         int count = 0;
-        double topcordinate = centreRow - brush.length/2;
-        double leftcordinate = centreCol - brush[0].length/2;
-        for(int row =0; row < brush.length; row++){
-            for(int column = 0; column < brush[0].length; column++){
-                if(brush[row][column]== 0){// 0 EQUAL THE BACKGROUND YOU IDIOT - YOU HAVE LEARNT THAT THE HARD WAY TOO MANY TIMES DON'T CHANGE THE SIGN AT 3AM AGAIN FOR THE [3] TIME IN A ROW!!
-                    //converting brush coordinates to image coordinates
-                    int NewRow = (int)topcordinate +row;
-                    int NewCol = (int)leftcordinate+column;
-                    if (NewRow < 0|| NewRow >= img.getHeight()|| NewCol <0 || NewCol >=img.getWidth()){
-                        //skip the pixel
-                    }
-                    else{
-                        redSum += colorPixels[0][NewRow][NewCol];
-                        greenSum += colorPixels[1][NewRow][NewCol];
-                        blueSum += colorPixels[2][NewRow][NewCol];
-                        count = count+1;                        
-                    }                    
-                }
+        int topcordinate = centreRow - brush.length/2;
+        int leftcordinate = centreCol - brush[0].length/2;
+        for(int i = 0; i < offsets.length; i++){
+            int NewRow = topcordinate + offsets[i][0];
+            int NewCol = leftcordinate + offsets[i][1];
+            if (NewRow < 0|| NewRow >= img.getHeight()|| NewCol <0 || NewCol >=img.getWidth()){
+                //skip the pixel
+            }
+            else{
+                redSum += colorPixels[0][NewRow][NewCol];
+                greenSum += colorPixels[1][NewRow][NewCol];
+                blueSum += colorPixels[2][NewRow][NewCol];
+                count = count+1;
             }
         }
         double[] output = new double[3];
@@ -201,6 +226,10 @@ public class Task4 {
     } 
 
     public double strokeBenefit(Image img, double[][][] canvas, double[][] brush, int centreRow, int centreCol, double[] colour){
+        return strokeBenefit(img, canvas, brush, brushPixelOffsets(brush), centreRow, centreCol, colour);
+    }
+
+    public double strokeBenefit(Image img, double[][][] canvas, double[][] brush, int[][] offsets, int centreRow, int centreCol, double[] colour){
         //compares error before and after stroke if it is greater than 0 it helped
         //befor sum of input-canvas over all 3 rgb channels for brush pixels only
         //after sum of input-colour ouver same pixels
@@ -208,71 +237,60 @@ public class Task4 {
         //if the value is positive it meant the stroke helped
         //only brush pixels change hence not compairing the whole image - save computation time
         double[][][] colorPixels = img.getColorPixels();
-        double topcordinate = centreRow - brush.length/2;
-        double leftcordinate = centreCol - brush[0].length/2; 
+        int topcordinate = centreRow - brush.length/2;
+        int leftcordinate = centreCol - brush[0].length/2;
         double beforeError = 0.0;
         double afterError = 0.0;
-        double output = 0.0;
-        for(int row =0; row < brush.length; row++){
-            for(int column = 0; column < brush[0].length; column++){
-                if(brush[row][column]== 0){//YOU KNOW WHAT I SAY HERE 0 = BACKGROUND LEEVE THE ==
-                    //converting brush coordinates to image coordinates
-                    int NewRow = (int)topcordinate +row;
-                    int NewCol = (int)leftcordinate+column;
-                    if (NewRow < 0|| NewRow >= img.getHeight()|| NewCol <0 || NewCol >=img.getWidth()){
-                        //skip the pixel
-                    }
-                    else{
-                        //target image pixel
-                        double Originalred = colorPixels[0][NewRow][NewCol];
-                        double Originalgreen = colorPixels[1][NewRow][NewCol];
-                        double Originalblue = colorPixels[2][NewRow][NewCol];
+        for(int i = 0; i < offsets.length; i++){
+            int NewRow = topcordinate + offsets[i][0];
+            int NewCol = leftcordinate + offsets[i][1];
+            if (NewRow < 0|| NewRow >= img.getHeight()|| NewCol <0 || NewCol >=img.getWidth()){
+                //skip the pixel
+            }
+            else{
+                //target image pixel
+                double Originalred = colorPixels[0][NewRow][NewCol];
+                double Originalgreen = colorPixels[1][NewRow][NewCol];
+                double Originalblue = colorPixels[2][NewRow][NewCol];
 
-                        //current canvas pixel
-                        double Newred = canvas[0][NewRow][NewCol];
-                        double Newgreen = canvas[1][NewRow][NewCol];
-                        double Newblue = canvas[2][NewRow][NewCol];
+                //current canvas pixel
+                double Newred = canvas[0][NewRow][NewCol];
+                double Newgreen = canvas[1][NewRow][NewCol];
+                double Newblue = canvas[2][NewRow][NewCol];
 
-                        //error before applying
-                        beforeError += Math.abs(Originalred-Newred);
-                        beforeError += Math.abs(Originalgreen-Newgreen);
-                        beforeError += Math.abs(Originalblue-Newblue);
+                //error before applying
+                beforeError += Math.abs(Originalred-Newred);
+                beforeError += Math.abs(Originalgreen-Newgreen);
+                beforeError += Math.abs(Originalblue-Newblue);
 
-                        //error after applying
-                        afterError += Math.abs(Originalred-colour[0]);
-                        afterError += Math.abs(Originalgreen-colour[1]);
-                        afterError += Math.abs(Originalblue-colour[2]);
-                    }
-                }
+                //error after applying
+                afterError += Math.abs(Originalred-colour[0]);
+                afterError += Math.abs(Originalgreen-colour[1]);
+                afterError += Math.abs(Originalblue-colour[2]);
             }
         }
-        output = (double)(beforeError - afterError);
-        return output;    
+        return (double)(beforeError - afterError);
     } 
 
     public static void drawstroke(double[][][] canvas, double[][] layer, double[][] brush, int RandomcentreRow, int RandomcentreCol, double[] colour){
+        drawstroke(canvas, layer, brush, brushPixelOffsets(brush), RandomcentreRow, RandomcentreCol, colour);
+    }
+
+    public static void drawstroke(double[][][] canvas, double[][] layer, double[][] brush, int[][] offsets, int RandomcentreRow, int RandomcentreCol, double[] colour){
         //function that puts the colour on the canvas
         //works out top left corner of the brush on the canvas
-        double topcordinate = RandomcentreRow - brush.length/2;
-        double leftcordinate = RandomcentreCol - brush[0].length/2;
-        //looping over every pixel in brush and paints it onto the canvas
-        for(int row =0; row < brush.length; row++){
-            for(int column = 0; column < brush[0].length; column++){
-                    if (brush[row][column] == 0){// HMMMMMMM THIS WARNING HAS TO BE HERE AGAIN 0 = BACKGROUND LEEVE THE ==
-                        int NewRow = (int)topcordinate +row;
-                        int NewCol = (int)leftcordinate+column;
-                        //need to add check in that it is in the image boundaries
-                        if(NewRow <0 || NewRow >= canvas[0].length || NewCol <0|| NewCol>= canvas[0][0].length){
-                            continue;
-                        }
-                        if (brush[row][column]==0){// 0= brush pixel was there
-                            canvas[0][NewRow][NewCol]= colour[0];
-                            canvas[1][NewRow][NewCol]= colour[1];
-                            canvas[2][NewRow][NewCol]= colour[2];
-                            layer[NewRow][NewCol]= 255;
-                        }
-                    }
+        int topcordinate = RandomcentreRow - brush.length/2;
+        int leftcordinate = RandomcentreCol - brush[0].length/2;
+        for(int i = 0; i < offsets.length; i++){
+            int NewRow = topcordinate + offsets[i][0];
+            int NewCol = leftcordinate + offsets[i][1];
+            if(NewRow <0 || NewRow >= canvas[0].length || NewCol <0|| NewCol>= canvas[0][0].length){
+                continue;
             }
+            canvas[0][NewRow][NewCol]= colour[0];
+            canvas[1][NewRow][NewCol]= colour[1];
+            canvas[2][NewRow][NewCol]= colour[2];
+            layer[NewRow][NewCol]= 255;
         }
     }
 }

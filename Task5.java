@@ -70,29 +70,35 @@ public class Task5 {
         //2 ID passes give same answer as  full 2dKernel
         //task 1 camp the coordinates at the borders
         Task1 task1 = new Task1();
-        double[][] kernel = makeGaussianKernel2D(sigma);
-        double radius = kernel.length/2;
-        
-        double[][] output = new double[src.length][src[0].length];
-        for(int row =0; row < src.length; row++){
-            for(int column = 0; column < src[0].length; column++){
+        double[] kernel = makeGaussianKernel(sigma);
+        int radius = kernel.length / 2;
+        int height = src.length;
+        int width = src[0].length;
+
+        double[][] temp = new double[height][width];
+        for(int row = 0; row < height; row++){
+            for(int column = 0; column < width; column++){
                 double sum = 0.0;
-                for(int kernelRow = 0; kernelRow<kernel.length; kernelRow++){
-                    for(int kernelCol = 0; kernelCol<kernel.length; kernelCol++){
-                        int Rowoffset = kernelRow - (int) radius;
-                        int Coloffset = kernelCol - (int) radius;
+                for(int k = 0; k < kernel.length; k++){
+                    int sampleColumn = task1.clamp(column + k - radius, width - 1);
+                    sum += src[row][sampleColumn] * kernel[k];
+                }
+                temp[row][column] = sum;
+            }
+        }
 
-                         int sampleRow = task1.clamp(row + Rowoffset, src.length-1);
-                        int sampleColumn = task1.clamp(column +Coloffset, src[0].length-1);
-        
-                        sum += src[sampleRow][sampleColumn]*kernel[kernelRow][kernelCol];
-                    }
-
+        double[][] output = new double[height][width];
+        for(int row = 0; row < height; row++){
+            for(int column = 0; column < width; column++){
+                double sum = 0.0;
+                for(int k = 0; k < kernel.length; k++){
+                    int sampleRow = task1.clamp(row + k - radius, height - 1);
+                    sum += temp[sampleRow][column] * kernel[k];
                 }
                 output[row][column] = sum;
             }
         }
-        return  output;
+        return output;
     }
     public double[][] differenceOfGaussian(double[][] blurSmall, double[][] blurLarge){
         //returns the per-pixel abs(blurSmall-blurLarge)
