@@ -33,6 +33,8 @@ public class Task6 {
         int S = compactbrushSet.length;
         int A = compactbrushSet[0].length;
         int[][] sizeMap = task4.buildSizeIndexMap(edgeMagnitude, S);
+        int[][][][] compactOffsets = Task4.precomputeBrushOffsets(compactbrushSet);
+        int[][][][] elongOffsets = Task4.precomputeBrushOffsets(elongogatedbrushSet);
 
         //the canvases shall begin
         double[][][] canvas = new double[3][height][width];
@@ -56,13 +58,13 @@ public class Task6 {
                 }
                 int orientation = task4.orientationIndex(edgeOrientation[randomRow][randomCol], A);
                 double[][] brush = compactbrushSet[size][orientation];
-                //double[][] compressedBrush = compactBrush(brush);
-                double[] colour = task4.meanColour(img, brush, randomRow, randomCol);
-                double benefiti = task4.strokeBenefit(img, canvas, brush, randomRow, randomCol, colour);
+                int[][] offsets = compactOffsets[size][orientation];
+                double[] colour = task4.meanColour(img, brush, offsets, randomRow, randomCol);
+                double benefiti = task4.strokeBenefit(img, canvas, brush, offsets, randomRow, randomCol, colour);
                 if (benefiti>0){
-                    drawstroke(canvas, brush, randomRow, randomCol, colour);
+                    drawstroke(canvas, brush, offsets, randomRow, randomCol, colour);
                     double grey = (colour[0] + colour[1] + colour[2])/3.0;
-                    drawGreystroke(compactLayer[size], brush, randomRow, randomCol, grey);
+                    drawGreystroke(compactLayer[size], brush, offsets, randomRow, randomCol, grey);
                 }
             }
         }
@@ -82,13 +84,13 @@ public class Task6 {
                 }
                 int orientation = task4.orientationIndex(edgeOrientation[randomRow][randomCol], A);
                 double[][] brush = elongogatedbrushSet[size][orientation];
-                //double[][] elongogatedBrush = elngogateBrush(brush);
-                double[] colour = task4.meanColour(img, brush, randomRow, randomCol);
-                double benefiti = task4.strokeBenefit(img, canvas, brush, randomRow, randomCol, colour);
+                int[][] offsets = elongOffsets[size][orientation];
+                double[] colour = task4.meanColour(img, brush, offsets, randomRow, randomCol);
+                double benefiti = task4.strokeBenefit(img, canvas, brush, offsets, randomRow, randomCol, colour);
                 if (benefiti>0){
-                    drawstroke(canvas, brush, randomRow, randomCol, colour);
+                    drawstroke(canvas, brush, offsets, randomRow, randomCol, colour);
                     double grey = (colour[0] + colour[1] + colour[2])/3.0;
-                    drawGreystroke(elonLayer[size], brush, randomRow, randomCol, grey);
+                    drawGreystroke(elonLayer[size], brush, offsets, randomRow, randomCol, grey);
                 }
             }
         }
@@ -98,49 +100,46 @@ public class Task6 {
             System.out.println("size"+size);
             String compactString = "intermediate-compact-" + size + ".pgm";
             String elString = "intermediate-elongated-" + size + ".pgm";
-            view.displayMap(compactLayer[size+1],compactString);
-            view.displayMap(elonLayer[size+1], elString);
+            view.displayMap(compactLayer[size],compactString);
+            view.displayMap(elonLayer[size], elString);
         }
 
         return canvas;
     }
 
     public static void drawstroke(double[][][] canvas, double[][] brush, int RandomcentreRow, int RandomcentreCol, double[] colour){
-        double topcordinate = RandomcentreRow - brush.length/2;
-        double leftcordinate = RandomcentreCol - brush[0].length/2;
-        for(int row =0; row < brush.length; row++){
-            for(int column = 0; column < brush[0].length; column++){
-                    if (brush[row][column] == 0){
-                        int NewRow = (int)topcordinate +row;
-                        int NewCol = (int)leftcordinate+column;
-                        if(NewRow <0 || NewRow >= canvas[0].length || NewCol <0|| NewCol>= canvas[0][0].length){
-                            continue;
-                        }
-                        if (brush[row][column]==0){
-                            canvas[0][NewRow][NewCol]= colour[0];
-                            canvas[1][NewRow][NewCol]= colour[1];
-                            canvas[2][NewRow][NewCol]= colour[2];
-                        }
-                    }
+        drawstroke(canvas, brush, Task4.brushPixelOffsets(brush), RandomcentreRow, RandomcentreCol, colour);
+    }
+
+    public static void drawstroke(double[][][] canvas, double[][] brush, int[][] offsets, int RandomcentreRow, int RandomcentreCol, double[] colour){
+        int topcordinate = RandomcentreRow - brush.length/2;
+        int leftcordinate = RandomcentreCol - brush[0].length/2;
+        for(int i = 0; i < offsets.length; i++){
+            int NewRow = topcordinate + offsets[i][0];
+            int NewCol = leftcordinate + offsets[i][1];
+            if(NewRow <0 || NewRow >= canvas[0].length || NewCol <0|| NewCol>= canvas[0][0].length){
+                continue;
             }
+            canvas[0][NewRow][NewCol]= colour[0];
+            canvas[1][NewRow][NewCol]= colour[1];
+            canvas[2][NewRow][NewCol]= colour[2];
         }
     }
     public static void drawGreystroke(double[][] layer, double[][] brush, int RandomcentreRow, int RandomcentreCol, double grey){
+        drawGreystroke(layer, brush, Task4.brushPixelOffsets(brush), RandomcentreRow, RandomcentreCol, grey);
+    }
+
+    public static void drawGreystroke(double[][] layer, double[][] brush, int[][] offsets, int RandomcentreRow, int RandomcentreCol, double grey){
         int topcordinate = RandomcentreRow - brush.length/2;
         int leftcordinate = RandomcentreCol - brush[0].length/2;
-        for(int row =0; row < brush.length; row++){
-            for(int column = 0; column < brush[0].length; column++){
-                    // Black is brush; white is background.
-                    if (brush[row][column] < 128) {
-                        int imageRow = topcordinate + row;
-                        int imageCol = leftcordinate + column;
-                        if(imageRow >= 0 && imageRow < layer.length && imageCol >= 0 && imageCol < layer[0].length) {
-                        layer[imageRow][imageCol] = grey;
-                    }
-                    } 
-                }
+        for(int i = 0; i < offsets.length; i++){
+            int imageRow = topcordinate + offsets[i][0];
+            int imageCol = leftcordinate + offsets[i][1];
+            if(imageRow >= 0 && imageRow < layer.length && imageCol >= 0 && imageCol < layer[0].length) {
+                layer[imageRow][imageCol] = grey;
             }
         }
+    }
 
     //////////////////////////////////////////////////////////////////////////////////////
     /// not needed anymore :(

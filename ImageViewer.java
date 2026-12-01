@@ -1,90 +1,46 @@
-import java.awt.image.BufferedImage;
 import java.io.BufferedOutputStream;
 import java.io.DataOutputStream;
-import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 
-import javax.imageio.ImageIO;
-import javax.swing.ImageIcon;
-import javax.swing.JFrame;
-import javax.swing.JLabel;
-
-
+/**
+ * Writes the coursework output images into the current working directory.
+ * No GUI and no Java image-processing classes (the brief forbids both).
+ */
 public class ImageViewer {
 
-    ////DISPLAY METHODS///////////////////////////////////////////////////////////////////////////
-
     public void display(Image img, String title) {
-        // Shows a loaded Image (P2/P5 grey or P3/P6 colour)
-        //not needed for coursework just wanted to be able to display the image initially
-        int width = img.getWidth();
-        int height = img.getHeight();
-        int max = img.getMaxValue();
-        BufferedImage out = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         if (img.getGreyPixels() != null) {
-            drawGrey(img.getGreyPixels(), out, max);
+            writePGM(img.getGreyPixels(), title, false);
         } else if (img.getColorPixels() != null) {
-            drawColor(img.getColorPixels(), out, max);
+            writePPM(img.getColorPixels(), title);
         } else {
             System.out.println("where on earth is the pixel data?????!!!!!!");
-            return;
         }
-        show(out, title);
     }
 
+    /** Writes a greyscale map as a PGM. If the values are not already 0-255, they are rescaled. */
     public void displayMap(double[][] map, String title) {
-        // shows athe Sobel result by scaling its own max to 255,
-        // so you don't need to wrap it in an Image first
-        double max = 0;
-        for (int row=0; row<map.length;row++){
-            for(int column = 0; column < map[0].length; column++){
-                double currentPixel = map[row][column];
-                if(currentPixel>max){
-                    max=currentPixel;
-                }
-            }
-        }
-        if (max == 0) max = 1;   // flat map: avoid divide by zero
-        int height = map.length;
-        int width = map[0].length;
-        BufferedImage out = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-        for (int row = 0; row < height; row++) {
-            for (int column = 0; column < width; column++) {
-                int value = scale(map[row][column], max);
-                out.setRGB(column, row, (value << 16) | (value << 8) | value);
-            }
-        }
-        show(out, title);
+        writePGM(map, title, true);
     }
 
+    /** Writes a colour canvas [channel][row][col] as a PPM. Values are treated as 0-255. */
     public void displayCanvas(double[][][] canvas, String title) {
-        // Shows a painted canvas [channel][row][col] with values already in 0-255
-        BufferedImage out = new BufferedImage(canvas[0][0].length, canvas[0].length, BufferedImage.TYPE_INT_RGB);
-        for(int row = 0; row < canvas[0].length; row++) {
-            for(int column = 0; column < canvas[0][0].length; column++) {
-                int red   = scale(canvas[0][row][column], 255);
-                int green = scale(canvas[1][row][column], 255);
-                int blue  = scale(canvas[2][row][column], 255);
-                out.setRGB(column, row, (red << 16) | (green << 8) | blue);
-            }
-        }
-        show(out, title);
+        writePPM(canvas, title);
     }
 
+    /** Writes the elongated (or given) brush set as brush-s-a.pgm in the current directory. */
     public void displayBrushSet(double[][][][] brushes) {
         for (int s = 0; s < brushes.length; s++) {
             for (int a = 0; a < brushes[s].length; a++) {
-                String fileName = "brush-" + s + "-" + a;
-                displayMap(brushes[s][a], fileName);
+                // already 0 or 255; do not rescale
+                writePGM(brushes[s][a], "brush-" + s + "-" + a + ".pgm", false);
             }
         }
     }
 
     public void displayBrushSetInOneImage(double[][][][] brushes, String title) {
-        //task 3 displays the brushed on one image
-        //this method is null and viod but was easier for me to view
-        //DELETE BEFORE SUBMITTING PLEASE
+        // optional debug collage — not a required output; still no window
         int maxH = 0;
         int maxW = 0;
         for (int s = 0; s < brushes.length; s++) {
@@ -111,116 +67,71 @@ public class ImageViewer {
                 }
             }
         }
-        displayMap(canvas, title);
+        writePGM(canvas, title, false);
     }
 
-
-    ////DRAWRING METHOS///////////////////////////////////////////////////////////////////////////
-
-    private void drawGrey(double[][] pixels, BufferedImage out, int max) {
-        // greyPixels is [row][col]
-        //another one that was made when testing image class
-        for (int row = 0; row < pixels.length; row++) {
-            for (int column = 0; column < pixels[0].length; column++) {
-                int value = scale(pixels[row][column], max);
-                out.setRGB(column, row, (value << 16) | (value << 8) | value);
-            }
+    private String filename(String title, String defaultExt) {
+        String name = title;
+        String lower = name.toLowerCase();
+        if (lower.endsWith(".pgm") || lower.endsWith(".ppm")) {
+            return name;
         }
-    }
-    
-    private void drawColor(double[][][] pixels, BufferedImage out, int max) {
-        // colorPixels is [channel][row][col], 0 =r, 1 =g, 2 =b
-        //another made when testing the image class
-        for (int row = 0; row < pixels[0].length; row++) {
-            for (int c = 0; c < pixels[0][0].length; c++) {
-                int red   = scale(pixels[0][row][c], max);
-                int green = scale(pixels[1][row][c], max);
-                int blue  = scale(pixels[2][row][c], max);
-                out.setRGB(c, row, (red << 16) | (green << 8) | blue);
-            }
-        }
+        return name + defaultExt;
     }
 
-    
-    //////HELPER METHODS///////////////////////////////////////////////////////////////////////////
-
-    private int scale(double value, double max) {
-        // Maps 0..max onto 0..255 and keeps it in range
-        int v = (int) Math.round(value * 255.0 / max);
+    private int clampByte(int v) {
         if (v < 0) return 0;
         if (v > 255) return 255;
         return v;
     }
 
-    private void show(BufferedImage out, String title) {
-        //makes the output file if it's not there
-        
-        File outputDir = new File("output");
-        if (!outputDir.exists()) {
-            outputDir.mkdirs();
+    private void writePGM(double[][] map, String title, boolean rescaleTo255) {
+        int height = map.length;
+        int width = map[0].length;
+        double max = 255.0;
+        if (rescaleTo255) {
+            max = 0;
+            for (int row = 0; row < height; row++) {
+                for (int column = 0; column < width; column++) {
+                    if (map[row][column] > max) {
+                        max = map[row][column];
+                    }
+                }
+            }
+            if (max == 0) max = 1;
         }
-        String baseName = title.replaceAll("[^a-zA-Z0-9._-]", "_");
-
-        try{
-            //saves imagefiles
-            ImageIO.write(out, "png", new File(outputDir, baseName + ".png"));
-        writePGM(out, new File(outputDir, baseName + ".pgm"));
-        writePPM(out, new File(outputDir, baseName + ".ppm"));
-        } catch (IOException e){
+        String name = filename(title, ".pgm");
+        try (DataOutputStream out = new DataOutputStream(
+                new BufferedOutputStream(new FileOutputStream(name)))) {
+            out.writeBytes("P5\n" + width + " " + height + "\n255\n");
+            for (int row = 0; row < height; row++) {
+                for (int column = 0; column < width; column++) {
+                    out.writeByte(clampByte((int) Math.round(map[row][column] * 255.0 / max)));
+                }
+            }
+            System.out.println("wrote " + name + " (" + width + "x" + height + ")");
+        } catch (IOException e) {
             e.printStackTrace();
         }
-        //displays the image
-        /*
-        JFrame frame = new JFrame(title);
-        frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-        frame.add(new JLabel(new ImageIcon(out)));
-        frame.pack();
-        frame.setLocationRelativeTo(null);
-        frame.setVisible(true);
-        */
     }
 
-    private void writePGM(BufferedImage image, File file) throws IOException {
-        int width = image.getWidth();
-        int height = image.getHeight();
-
+    private void writePPM(double[][][] canvas, String title) {
+        int height = canvas[0].length;
+        int width = canvas[0][0].length;
+        String name = filename(title, ".ppm");
         try (DataOutputStream out = new DataOutputStream(
-                new BufferedOutputStream(new FileOutputStream(file)))) {
-            out.writeBytes("P5\n" + width + " " + height + "\n255\n");
-
-            for (int y = 0; y < height; y++) {
-                for (int x = 0; x < width; x++) {
-                    int rgb = image.getRGB(x, y);
-                    int red = (rgb >> 16) & 0xFF;
-                    int green = (rgb >> 8) & 0xFF;
-                    int blue = rgb & 0xFF;
-                    int grey = (int) Math.round(
-                            0.299 * red + 0.587 * green + 0.114 * blue);
-                    out.writeByte(grey);
-                }
-            }
-        }
-    }
-    private void writePPM(BufferedImage image, File file) throws IOException {
-        int width = image.getWidth();
-        int height = image.getHeight();
-
-        try (DataOutputStream out = new DataOutputStream(
-                new BufferedOutputStream(new FileOutputStream(file)))) {
+                new BufferedOutputStream(new FileOutputStream(name)))) {
             out.writeBytes("P6\n" + width + " " + height + "\n255\n");
-
-            for (int y = 0; y < height; y++) {
-                for (int x = 0; x < width; x++) {
-                    int rgb = image.getRGB(x, y);
-                    out.writeByte((rgb >> 16) & 0xFF); // red
-                    out.writeByte((rgb >> 8) & 0xFF);  // green
-                    out.writeByte(rgb & 0xFF);         // blue
+            for (int row = 0; row < height; row++) {
+                for (int column = 0; column < width; column++) {
+                    out.writeByte(clampByte((int) Math.round(canvas[0][row][column])));
+                    out.writeByte(clampByte((int) Math.round(canvas[1][row][column])));
+                    out.writeByte(clampByte((int) Math.round(canvas[2][row][column])));
                 }
             }
+            System.out.println("wrote " + name + " (" + width + "x" + height + ")");
+        } catch (IOException e) {
+            e.printStackTrace();
         }
     }
-
-
-        
-
 }
