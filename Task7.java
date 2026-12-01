@@ -19,11 +19,11 @@ public class Task7 {
             throw new IllegalArgumentException("Task7: need a coloured image to run this one");
         }
 
-        int desiredSuperPixels = 200;
+        int PixelCount = img.getHeight()*img.getWidth();
+        int desiredSuperPixels = Math.max(50, PixelCount / 400);
         int iterations = 8;
         double compactness = 15.0;
         double[][] centersXY = createCentres(img, desiredSuperPixels);
-        int PixelCount = img.getHeight()*img.getWidth();
         int spacing = Math.max(1, (int) Math.sqrt(PixelCount/(double) Math.max(centersXY.length, 1)));
 
         //move centers away from strong gradients
@@ -40,6 +40,8 @@ public class Task7 {
 
         double[][][] canvas = new double[3][img.getHeight()][img.getWidth()];
         double[][] layer = new double[img.getHeight()][img.getWidth()];
+        double[][] means = meanColourPerSuperPixel(img, labels, centers.length);
+        fillCanvasWithMeans(img, labels, means, canvas);
 
         Task4 task4 = new Task4();
         int A = brushSet[0].length;
@@ -58,8 +60,7 @@ public class Task7 {
             int brushSize = sizeMap[centreRow][centreCol];
             brushSize = Math.max(0, Math.min(brushSize, S-1));
             double[][] brush = brushSet[brushSize][orientation];
-            double[] colour = averageColourForSuperPixel(img, labels, supPixel);
-            colour = alternateColourForSuperPixel(colour);
+            double[] colour = means[supPixel];
             Task4.drawstroke(canvas, layer, brush, brushOffsets[brushSize][orientation], centreRow, centreCol, colour);
         }
         return canvas;
@@ -301,6 +302,60 @@ public class Task7 {
 
     //////////////////////////////////////////////////////////////////////////////
     /// messing around with the paint colour
+
+    public double[][] meanColourPerSuperPixel(Image img, int[][] labels, int K){
+        // one pass over the image: true mean RGB for every superpixel
+        double[][] means = new double[K][3];
+        if(labels == null || img.getColorPixels() == null || K <= 0){
+            return means;
+        }
+        double[][][] colourPixels = img.getColorPixels();
+        double[] sumRed = new double[K];
+        double[] sumGreen = new double[K];
+        double[] sumBlue = new double[K];
+        int[] count = new int[K];
+        for(int row = 0; row < labels.length; row++){
+            for(int column = 0; column < labels[0].length; column++){
+                int k = labels[row][column];
+                if(k < 0 || k >= K){
+                    continue;
+                }
+                sumRed[k] += colourPixels[0][row][column];
+                sumGreen[k] += colourPixels[1][row][column];
+                sumBlue[k] += colourPixels[2][row][column];
+                count[k] += 1;
+            }
+        }
+        for(int k = 0; k < K; k++){
+            if(count[k] > 0){
+                means[k][0] = sumRed[k] / count[k];
+                means[k][1] = sumGreen[k] / count[k];
+                means[k][2] = sumBlue[k] / count[k];
+            }
+        }
+        return means;
+    }
+
+    public void fillCanvasWithMeans(Image img, int[][] labels, double[][] means, double[][][] canvas){
+        double[][][] colourPixels = img.getColorPixels();
+        int height = colourPixels[0].length;
+        int width = colourPixels[0][0].length;
+        int K = means.length;
+        for(int row = 0; row < height; row++){
+            for(int column = 0; column < width; column++){
+                int k = (labels == null) ? -1 : labels[row][column];
+                if(k < 0 || k >= K){
+                    canvas[0][row][column] = colourPixels[0][row][column];
+                    canvas[1][row][column] = colourPixels[1][row][column];
+                    canvas[2][row][column] = colourPixels[2][row][column];
+                } else {
+                    canvas[0][row][column] = means[k][0];
+                    canvas[1][row][column] = means[k][1];
+                    canvas[2][row][column] = means[k][2];
+                }
+            }
+        }
+    }
 
     public double[] averageColourForSuperPixel(Image img, int[][] labels, int superPixels){
         //helper function that loops through all the pixels and returns the red green and blue
