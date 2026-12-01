@@ -61,6 +61,7 @@ public class Task7 {
             brushSize = Math.max(0, Math.min(brushSize, S-1));
             double[][] brush = brushSet[brushSize][orientation];
             double[] colour = means[supPixel];
+            colour = alternateColourForSuperPixel(colour);
             Task4.drawstroke(canvas, layer, brush, brushOffsets[brushSize][orientation], centreRow, centreCol, colour);
         }
         return canvas;
