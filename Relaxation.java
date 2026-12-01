@@ -78,8 +78,8 @@ public class Relaxation {
             long t4 = System.currentTimeMillis();
             Task4 task4 = new Task4();
             double [][][] layers = new double[S][image1.getHeight()][image1.getWidth()];
-            task4.paintImage(image1, task1Output, orientation, Task3ElongogatedBrushSet,density,layers);
-            // result.ppm is the Task 6 two-brush painting; do not write Task 4 intermediates
+            double[][][] task4create = task4.paintImage(image1, task1Output, orientation, Task3ElongogatedBrushSet,density,layers);
+            view.displayCanvas(task4create, "result.ppm");
             System.out.println("Task4 finished in " + (System.currentTimeMillis() - t4) + " ms");
             }
 
