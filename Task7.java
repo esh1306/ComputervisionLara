@@ -1,5 +1,5 @@
 ///Simple Linear Itterative CLustering (super pixel algorithm)
-///to determin stroke location
+///to determin stroke location 
 /// average colour per superpixel
 /// invert the average colour
 
@@ -19,35 +19,37 @@ public class Task7 {
             throw new IllegalArgumentException("Task7: need a coloured image to run this one");
         }
 
-        int PixelCount = img.getHeight()*img.getWidth();
-        int desiredSuperPixels = Math.max(50, PixelCount / 400);
+        int desiredSuperPixels = 200;
         int iterations = 8;
         double compactness = 15.0;
-        double[][] centersXY = createCentres(img, desiredSuperPixels);
-        int spacing = Math.max(1, (int) Math.sqrt(PixelCount/(double) Math.max(centersXY.length, 1)));
+        double[][] centers = createCentres(img, desiredSuperPixels);
+        int PixelCount = img.getHeight()*img.getWidth();
+        int spacing = Math.max(1, (int) Math.sqrt(PixelCount/(double) centers.length));
 
+        
         //move centers away from strong gradients
         //keep windows small to prevent centres moving to 1 pixel
-        centersXY = moveCentresLowGradient(centersXY, edgeMagnitude, 3, img);
+        centers = moveCentresLowGradient(centers, edgeMagnitude, 3, img);
         double[][][] lab = rgbToLabImage(img);
-        double[][] centers = initCenterLab(centersXY, lab);
+        double[][] centersLab = initCenterLab(centers, lab);
         int[][] labels = null;
         //SLIC itteration
         for(int i = 0; i<iterations; i++){
-            labels = buildSuperPixelMap(lab, centers, spacing, compactness);
-            centers = updateCentres(lab, labels, centers);
+            labels = buildSuperPixelMap(lab, centersLab, spacing, compactness);
+            centersLab = updateCentres(lab, labels, centersLab);
         }
-
+        for(int k = 0; k < centers.length && k < centersLab.length; k++){
+            centers[k][0] = centersLab[k][0];
+            centers[k][1] = centersLab[k][1];
+        }
+        
         double[][][] canvas = new double[3][img.getHeight()][img.getWidth()];
         double[][] layer = new double[img.getHeight()][img.getWidth()];
-        double[][] means = meanColourPerSuperPixel(img, labels, centers.length);
-        fillCanvasWithMeans(img, labels, means, canvas);
-
+        
         Task4 task4 = new Task4();
         int A = brushSet[0].length;
         int S = brushSet.length;
         int[][] sizeMap = task4.buildSizeIndexMap(edgeMagnitude, S);
-        int[][][][] brushOffsets = Task4.precomputeBrushOffsets(brushSet);
 
         for(int supPixel = 0; supPixel < centers.length; supPixel++){
             int centreRow = (int) Math.round(centers[supPixel][0]);
@@ -56,21 +58,43 @@ public class Task7 {
                 continue;
             }
             int orientation = task4.orientationIndex(edgeOrientation[centreRow][centreCol], A);
-            orientation = Math.max(0, Math.min(orientation, A-1));
-            int brushSize = sizeMap[centreRow][centreCol];
-            brushSize = Math.max(0, Math.min(brushSize, S-1));
+            //keep indicies within brush-setbounds
+            orientation = clamp(orientation, 0, A-1);
+            int brushSize = clamp(sizeMap[centreRow][centreCol], 0, S-1);
             double[][] brush = brushSet[brushSize][orientation];
-            double[] colour = means[supPixel];
+            double[] colour = averageColourForSuperPixel(img, labels, supPixel);
             colour = alternateColourForSuperPixel(colour);
-            Task4.drawstroke(canvas, layer, brush, brushOffsets[brushSize][orientation], centreRow, centreCol, colour);
+            drawstroke(canvas, layer, brush, centreRow, centreCol, colour);
         }
         return canvas;
     }
 
+
+
+        /* double[][][] output = new double[3][labels.length][labels[0].length];
+        for(int supPixel=0; supPixel<centers.length;supPixel++){
+            double[] colour = averageColourForSuperPixel(img, labels, supPixel);
+            colour = alternateColourForSuperPixel(colour);
+            //for each superpixel paint all the colours belonging to that pixel
+        
+            for(int row = 0; row < labels.length; row++){
+                for(int col = 0; col < labels[0].length; col++){
+                    if(labels[row][col] == supPixel){
+                        output[0][row][col] = colour[0];
+                        output[1][row][col] = colour[1];
+                        output[2][row][col] = colour[2];
+
+                    }
+                    //output[row][col] = labels[row][col] * 255.0 / (centers.length);
+                }
+            }
+        } */
+        
+        
     ////////////////////////////////////////////////////////////////////////////////
     /// building a SLIC function
     public double[][] createCentres(Image img, int desiredSuperPixels){
-            //creates center evenly accross the image
+            //creates center evenly accross the image 
             //no clustering initals guesses
             double[][] centres = new double[desiredSuperPixels][2];
             int height = img.getHeight();
@@ -78,7 +102,7 @@ public class Task7 {
             //calculate how many super pixels
             int noPixelsPerSuperpixel = Math.max(((height*width)/desiredSuperPixels), 1);
             //SLIC uses spacing not squares-this bit is tourchering me
-            int spacing = Math.max(1, (int) Math.sqrt(noPixelsPerSuperpixel));
+            int spacing =(int) Math.sqrt(noPixelsPerSuperpixel);
             int centreCount = 0;
             int centreRow = spacing/2;
             while(centreRow < height){
@@ -92,18 +116,7 @@ public class Task7 {
                     centreCount++;
                     centreColumn = centreColumn + spacing;
                 }
-                if(centreCount>=desiredSuperPixels){
-                    break;
-                }
                 centreRow = centreRow + spacing;
-            }
-            if(centreCount < desiredSuperPixels){
-                double[][] trimmed = new double[centreCount][2];
-                for(int i = 0; i < centreCount; i++){
-                    trimmed[i][0] = centres[i][0];
-                    trimmed[i][1] = centres[i][1];
-                }
-                return trimmed;
             }
             return centres;
         }
@@ -140,15 +153,15 @@ public class Task7 {
                         bestCol = column;
                     }
                 }
-            }
+            }  
             output[0] = bestRow;
             output[1] = bestCol;
-            return output;
+            return output; 
         }
     public double[][] moveCentresLowGradient(double[][] centres, double[][] edgeMagnitude, int windowSize, Image img){
             //each centre searches winside itself to find the pixel with the lowest gradient
             //moves the cenre pixel to the lowest gradient
-            //note for futre me window size make it the spacing thingy but it can just be 5 if you want
+            //note for futre me window size make it the spacing thingy but it can just be 5 if you want 
             for(int item =0; item < centres.length; item++){
                 int[]neighbourhood = getNieghbourhood(centres[item], windowSize, img.getWidth(), img.getHeight());
                 int[] bestPixel = findLowestGradient(neighbourhood, edgeMagnitude);
@@ -156,6 +169,16 @@ public class Task7 {
                 centres[item][1]=bestPixel[1];
             }
             return centres;
+        }
+
+    public int clamp(int value, int min, int max){
+            if(value < min){
+                return min;
+            }
+            if(value > max){
+                return max;
+            }
+            return value;
         }
 
     public double[][][] rgbToLabImage(Image img){
@@ -301,62 +324,64 @@ public class Task7 {
         return centers;
     }
 
+    public int[][] buildSuperPixelMap(Image img, double[][] centres){
+            //for every pixel determin which centre is it closes to 
+            //store in labels[row][column]
+            int width = img.getWidth();
+            int height = img.getHeight();
+            int[][]labels = new int[height][width];
+            for(int row =0; row < height; row++){
+                for(int column = 0; column < width; column++){
+                    int bestCentre = 0;
+                    double bestDist = Double.MAX_VALUE;
+                    for(int cent =0; cent < centres.length; cent++){
+                        //compute distance
+                        double centreRow = centres[cent][0];
+                        double centreCol = centres[cent][1];
+                        //pythagoras theroms :) you can never escape mwahahahahahahahahahah
+                        double disntance = Math.sqrt(((row-centreRow)*(row-centreRow))+((column-centreCol)*(column-centreCol)));
+                        if(disntance < bestDist){
+                            bestDist = disntance;
+                            bestCentre = cent;                       
+                    }
+                }
+                labels[row][column] = bestCentre;
+            }
+        }
+        return  labels;
+    }
+    public double[][] updateCentres(Image img, int[][] labels, int desiredSuperPixels){
+        //moves each centre to the mean position
+        //of the pixels assigned to it
+        //basically since i now have a super pixel map that is full of numbers saying 1 super pixel owns this im not trying to fins the centre of this new map again
+        //yay
+        //labels[row][column] tell me which pixel belongs to superpixel 7
+        double[][] centres = new double[desiredSuperPixels][2];
+        double[] rowSum = new double[desiredSuperPixels];
+        double[] colSum = new double[desiredSuperPixels]; 
+        double[] count =  new double[desiredSuperPixels];
+        for(int row =0; row < labels.length; row++){
+            for(int column = 0; column < labels[0].length; column++){
+                //super pixel 7 owns pixel (100, 200)
+                int superPixel = labels[row][column];
+                rowSum[superPixel] += row;
+                colSum[superPixel] += column;
+                count[superPixel] += 1; // how many times the number 7 shows in the array
+            }
+        }
+        for(int pixels =0; pixels < desiredSuperPixels; pixels++){
+            if(count[pixels] > 0){
+                double meanRow = rowSum[pixels]/count[pixels];
+                double meanCol = colSum[pixels]/count[pixels];
+                centres[pixels][0] = meanRow;
+                centres[pixels][1] = meanCol;
+            }
+        }
+        return centres;
+    }
+
     //////////////////////////////////////////////////////////////////////////////
     /// messing around with the paint colour
-
-    public double[][] meanColourPerSuperPixel(Image img, int[][] labels, int K){
-        // one pass over the image: true mean RGB for every superpixel
-        double[][] means = new double[K][3];
-        if(labels == null || img.getColorPixels() == null || K <= 0){
-            return means;
-        }
-        double[][][] colourPixels = img.getColorPixels();
-        double[] sumRed = new double[K];
-        double[] sumGreen = new double[K];
-        double[] sumBlue = new double[K];
-        int[] count = new int[K];
-        for(int row = 0; row < labels.length; row++){
-            for(int column = 0; column < labels[0].length; column++){
-                int k = labels[row][column];
-                if(k < 0 || k >= K){
-                    continue;
-                }
-                sumRed[k] += colourPixels[0][row][column];
-                sumGreen[k] += colourPixels[1][row][column];
-                sumBlue[k] += colourPixels[2][row][column];
-                count[k] += 1;
-            }
-        }
-        for(int k = 0; k < K; k++){
-            if(count[k] > 0){
-                means[k][0] = sumRed[k] / count[k];
-                means[k][1] = sumGreen[k] / count[k];
-                means[k][2] = sumBlue[k] / count[k];
-            }
-        }
-        return means;
-    }
-
-    public void fillCanvasWithMeans(Image img, int[][] labels, double[][] means, double[][][] canvas){
-        double[][][] colourPixels = img.getColorPixels();
-        int height = colourPixels[0].length;
-        int width = colourPixels[0][0].length;
-        int K = means.length;
-        for(int row = 0; row < height; row++){
-            for(int column = 0; column < width; column++){
-                int k = (labels == null) ? -1 : labels[row][column];
-                if(k < 0 || k >= K){
-                    canvas[0][row][column] = colourPixels[0][row][column];
-                    canvas[1][row][column] = colourPixels[1][row][column];
-                    canvas[2][row][column] = colourPixels[2][row][column];
-                } else {
-                    canvas[0][row][column] = means[k][0];
-                    canvas[1][row][column] = means[k][1];
-                    canvas[2][row][column] = means[k][2];
-                }
-            }
-        }
-    }
 
     public double[] averageColourForSuperPixel(Image img, int[][] labels, int superPixels){
         //helper function that loops through all the pixels and returns the red green and blue
@@ -378,7 +403,7 @@ public class Task7 {
             for(int row =0; row < colourPixels[0].length; row++){
                 for(int column = 0; column < colourPixels[0][0].length; column++){
                     //check if the pixel is a superpixel
-                    if(labels != null && labels[row][column] == superPixels){
+                    if(labels[row][column] == superPixels){
                         //then find the average colour
                         sumRed += colourPixels[0][row][column];
                         sumGreen += colourPixels[1][row][column];
@@ -406,5 +431,33 @@ public class Task7 {
         inverseColou[1] = 255- averageColours[1];
         inverseColou[2] = 255- averageColours[2];
         return inverseColou;
+    }
+
+
+    public static void drawstroke(double[][][] canvas, double[][] layer, double[][] brush, int RandomcentreRow, int RandomcentreCol, double[] colour){
+
+        //function that puts the colour on the canvas
+        //works out top left corner of the brush on the canvas
+        double topcordinate = RandomcentreRow - brush.length/2;
+        double leftcordinate = RandomcentreCol - brush[0].length/2;
+        //looping over every pixel in brush and paints it onto the canvas
+        for(int row =0; row < brush.length; row++){
+            for(int column = 0; column < brush[0].length; column++){
+                if (brush[row][column] <= 0){// HMMMMMMM THIS WARNING HAS TO BE HERE AGAIN 0 = BACKGROUND LEEVE THE ==
+                    int NewRow = (int)topcordinate +row;
+                    int NewCol = (int)leftcordinate+column;
+                    //need to add check in that it is in the image boundaries
+                    if(NewRow <0 || NewRow >= canvas[0].length || NewCol <0|| NewCol>= canvas[0][0].length){
+                        continue;
+                    }
+                    if (brush[row][column]==0){// 0= brush pixel was there
+                        canvas[0][NewRow][NewCol]= colour[0];
+                        canvas[1][NewRow][NewCol]= colour[1];
+                        canvas[2][NewRow][NewCol]= colour[2];
+                        layer[NewRow][NewCol]= 255;
+                    }
+                }
+            }
+        }
     }
 }
